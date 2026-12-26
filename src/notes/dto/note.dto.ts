@@ -1,19 +1,14 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { PartialType } from '@nestjs/mapped-types';
+import { IsString, Length, MaxLength } from 'class-validator';
 
 export class CreateNoteDto {
-  @IsNotEmpty()
   @IsString()
+  @Length(1, 200)
   title: string;
 
-  @IsNotEmpty()
   @IsString()
+  @MaxLength(100_000)
   content: string;
 }
 
-export class UpdateNoteDto {
-  @IsString()
-  title?: string;
-
-  @IsString()
-  content?: string;
-}
+export class UpdateNoteDto extends PartialType(CreateNoteDto) {}

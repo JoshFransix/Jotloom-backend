@@ -1,50 +1,51 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
   UseGuards,
-  Req,
 } from '@nestjs/common';
-import { NotesService } from './notes.service';
+import { AuthGuard, UserId } from '../auth/auth.guard';
 import { CreateNoteDto, UpdateNoteDto } from './dto/note.dto';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { NotesService } from './notes.service';
 
 @Controller('notes')
-@UseGuards(JwtAuthGuard)
+@UseGuards(AuthGuard)
 export class NotesController {
-  constructor(private readonly notesService: NotesService) {}
+  constructor(private readonly notes: NotesService) {}
 
   @Post()
-  async create(@Body() createNoteDto: CreateNoteDto, @Req() req) {
-    return this.notesService.create(createNoteDto, req.user.id);
+  create(@Body() note: CreateNoteDto, @UserId() userId: string) {
+    return this.notes.create(note, userId);
   }
 
   @Get()
-  async findAll(@Req() req) {
-    return this.notesService.findAll(req.user.id);
+  findAll(@UserId() userId: string) {
+    return this.notes.findAll(userId);
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string, @Req() req) {
-    return this.notesService.findOne(id, req.user.id);
+  findOne(@Param('id', ParseUUIDPipe) id: string, @UserId() userId: string) {
+    return this.notes.findOne(id, userId);
   }
 
   @Patch(':id')
-  async update(
-    @Param('id') id: string,
-    @Body() updateNoteDto: UpdateNoteDto,
-    @Req() req,
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() changes: UpdateNoteDto,
+    @UserId() userId: string,
   ) {
-    return this.notesService.update(id, updateNoteDto, req.user.id);
+    return this.notes.update(id, changes, userId);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string, @Req() req) {
-    await this.notesService.remove(id, req.user.id);
-    return { message: 'Note deleted successfully' };
+  @HttpCode(204)
+  remove(@Param('id', ParseUUIDPipe) id: string, @UserId() userId: string) {
+    return this.notes.remove(id, userId);
   }
 }

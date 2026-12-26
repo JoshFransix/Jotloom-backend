@@ -1,64 +1,44 @@
-import {
-  Injectable,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Note } from './entities/note.entity';
 import { CreateNoteDto, UpdateNoteDto } from './dto/note.dto';
+import { Note } from './entities/note.entity';
 
 @Injectable()
 export class NotesService {
   constructor(
-    @InjectRepository(Note)
-    private notesRepository: Repository<Note>,
+    @InjectRepository(Note) private readonly notes: Repository<Note>,
   ) {}
 
-  async create(createNoteDto: CreateNoteDto, userId: string): Promise<Note> {
-    const note = this.notesRepository.create({
-      ...createNoteDto,
-      userId,
-    });
-    return await this.notesRepository.save(note);
+  create(note: CreateNoteDto, userId: string): Promise<Note> {
+    return this.notes.save({ ...note, userId });
   }
 
-  async findAll(userId: string): Promise<Note[]> {
-    return await this.notesRepository.find({
+  findAll(userId: string): Promise<Note[]> {
+    return this.notes.find({
       where: { userId },
       order: { createdAt: 'DESC' },
     });
   }
 
+  /** Somebody else's note looks the same as one that does not exist. */
   async findOne(id: string, userId: string): Promise<Note> {
-    const note = await this.notesRepository.findOne({
-      where: { id },
-    });
-
-    if (!note) {
-      throw new NotFoundException(`Note with ID ${id} not found`);
-    }
-
-    if (note.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this note');
-    }
-
+    const note = await this.notes.findOneBy({ id, userId });
+    if (!note) throw new NotFoundException('Note not found');
     return note;
   }
 
   async update(
     id: string,
-    updateNoteDto: UpdateNoteDto,
+    changes: UpdateNoteDto,
     userId: string,
   ): Promise<Note> {
     const note = await this.findOne(id, userId);
-
-    Object.assign(note, updateNoteDto);
-    return await this.notesRepository.save(note);
+    return this.notes.save(this.notes.merge(note, changes));
   }
 
   async remove(id: string, userId: string): Promise<void> {
-    const note = await this.findOne(id, userId);
-    await this.notesRepository.remove(note);
+    const { affected } = await this.notes.delete({ id, userId });
+    if (!affected) throw new NotFoundException('Note not found');
   }
 }

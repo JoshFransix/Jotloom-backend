@@ -1,70 +1,60 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { User, AuthProvider } from './entities/user.entity';
-import * as bcrypt from 'bcrypt';
+import { Injectable } from '@nestjs/common';
+import { DataSource, QueryFailedError } from 'typeorm';
+import { Identity } from './entities/identity.entity';
+import { User } from './entities/user.entity';
+
+type NewUser = Pick<User, 'email' | 'fullName'> &
+  Partial<Pick<User, 'passwordHash' | 'avatarUrl'>>;
+
+const UNIQUE_VIOLATION = '23505';
 
 @Injectable()
 export class UsersService {
-  constructor(
-    @InjectRepository(User)
-    private usersRepository: Repository<User>,
-  ) {}
+  constructor(private readonly db: DataSource) {}
 
-  async create(userData: {
-    email: string;
-    password?: string;
-    fullName: string;
-    provider?: AuthProvider;
-    providerId?: string;
-    avatarUrl?: string;
-  }): Promise<User> {
-    const user = this.usersRepository.create(userData);
-    return await this.usersRepository.save(user);
-  }
-
-  async findAll(): Promise<User[]> {
-    return await this.usersRepository.find({
-      select: ['id', 'email', 'fullName', 'provider', 'avatarUrl', 'createdAt'],
-    });
-  }
-
-  async findOne(id: string): Promise<User> {
-    const user = await this.usersRepository.findOne({
-      where: { id },
-      select: ['id', 'email', 'fullName', 'provider', 'avatarUrl', 'createdAt'],
-    });
-    
-    if (!user) {
-      throw new NotFoundException(`User with ID ${id} not found`);
+  /** Null when the email is taken. */
+  async create(user: NewUser, googleId?: string): Promise<User | null> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const created = await tx.save(User, user);
+        if (googleId) {
+          await tx.insert(Identity, {
+            provider: 'google',
+            subject: googleId,
+            userId: created.id,
+          });
+        }
+        return created;
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error.driverError as { code?: string }).code === UNIQUE_VIOLATION
+      ) {
+        return null;
+      }
+      throw error;
     }
-    
-    return user;
   }
 
-  async findByEmail(email: string): Promise<User | null> {
-    return await this.usersRepository.findOne({
-      where: { email },
+  findById(id: string): Promise<User | null> {
+    return this.db.getRepository(User).findOneBy({ id });
+  }
+
+  findForLogin(email: string): Promise<User | null> {
+    return this.db
+      .getRepository(User)
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where({ email })
+      .getOne();
+  }
+
+  async findByGoogleId(subject: string): Promise<User | null> {
+    const identity = await this.db.getRepository(Identity).findOne({
+      where: { provider: 'google', subject },
+      relations: { user: true },
     });
-  }
-
-  async findByProviderId(providerId: string, provider: AuthProvider): Promise<User | null> {
-    return await this.usersRepository.findOne({
-      where: { providerId, provider },
-    });
-  }
-
-  async update(id: string, updateData: Partial<User>): Promise<User> {
-    await this.usersRepository.update(id, updateData);
-    return this.findOne(id);
-  }
-
-  async hashPassword(password: string): Promise<string> {
-    const salt = await bcrypt.genSalt(10);
-    return await bcrypt.hash(password, salt);
-  }
-
-  async comparePassword(password: string, hash: string): Promise<boolean> {
-    return await bcrypt.compare(password, hash);
+    return identity?.user ?? null;
   }
 }
