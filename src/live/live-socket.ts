@@ -81,7 +81,7 @@ export class LiveSocket {
       this.second = second;
       this.received = 0;
     }
-    const message = parseMessage(data.toString());
+    const message = parseMessage((data as Buffer).toString());
     if (++this.received > MESSAGES_PER_SECOND || !message) {
       return this.ws.close(CloseCode.misbehaving);
     }

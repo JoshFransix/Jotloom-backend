@@ -23,7 +23,7 @@ export type RoomMessage = {
 export function parseMessage(data: string): ClientMessage | null {
   let message: Record<string, unknown> | null;
   try {
-    message = JSON.parse(data);
+    message = JSON.parse(data) as Record<string, unknown> | null;
   } catch {
     return null;
   }

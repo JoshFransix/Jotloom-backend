@@ -10,7 +10,12 @@ import { CloseCode } from '../src/live/live-socket';
 import { MAX_LIVE_BYTES } from '../src/sync/sync.service';
 import { ada, createApp } from './app';
 
-type Message = { type: string; [key: string]: any };
+interface Message {
+  type: string;
+  note?: unknown;
+  peer?: unknown;
+  update?: string;
+}
 
 class Tab {
   readonly messages: Message[] = [];
@@ -137,7 +142,7 @@ describe('live', () => {
       update: textUpdate('x'.repeat(MAX_LIVE_BYTES)),
     });
     const change = await tab.next('change');
-    expect(change.note.version).toBe(1);
+    expect(change.note).toMatchObject({ version: 1 });
     expect(change.update).toBeUndefined();
     await push(me.token, { id, deleted: true });
     await tab.next('resync');

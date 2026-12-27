@@ -28,7 +28,7 @@ export class Bus implements OnApplicationShutdown {
     this.publisher = this.connect(url);
     this.subscriber = this.connect(url);
     this.subscriber.on('message', (topic: string, message: string) =>
-      this.deliver(topic, JSON.parse(message)),
+      this.deliver(topic, JSON.parse(message) as BusMessage),
     );
     let wasReady = false;
     this.subscriber.on('ready', () => {

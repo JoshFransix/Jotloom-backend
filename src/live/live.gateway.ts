@@ -40,8 +40,7 @@ export class LiveGateway
   ) {}
 
   onApplicationBootstrap() {
-    const http: Server = this.host.httpAdapter.getHttpServer();
-    http.on('upgrade', this.accept);
+    this.http.on('upgrade', this.accept);
     this.heartbeat = setInterval(() => {
       for (const socket of this.sockets) socket.checkAlive();
     }, HEARTBEAT_MS);
@@ -50,7 +49,7 @@ export class LiveGateway
   /** Open sockets would keep the server from stopping. */
   async beforeApplicationShutdown() {
     clearInterval(this.heartbeat);
-    this.host.httpAdapter.getHttpServer().off('upgrade', this.accept);
+    this.http.off('upgrade', this.accept);
     const closed = Promise.all([...this.sockets].map((s) => s.goAway()));
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise((done) => {
@@ -59,6 +58,10 @@ export class LiveGateway
     await Promise.race([closed, timeout]);
     clearTimeout(timer);
     for (const socket of this.sockets) socket.terminate();
+  }
+
+  private get http() {
+    return this.host.httpAdapter.getHttpServer() as Server;
   }
 
   private readonly accept = (
