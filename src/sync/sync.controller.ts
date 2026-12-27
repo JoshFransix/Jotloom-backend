@@ -7,10 +7,13 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthGuard, UserId } from '../auth/auth.guard';
 import { ChangesQuery, PullDto, PushDto } from './sync.dto';
 import { SyncService } from './sync.service';
 
+/** Sends several times a second while people write together. */
+@Throttle({ default: { ttl: 60_000, limit: 1500 } })
 @Controller('sync')
 @UseGuards(AuthGuard)
 export class SyncController {

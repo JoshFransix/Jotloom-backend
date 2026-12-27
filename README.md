@@ -54,6 +54,24 @@ Notes are Yjs documents. The server checks and stores their updates, and the dev
 - After every 200 updates a note's history is folded into one.
 - Deleting wins over editing. The updates are removed and a marker stays, so other devices drop their copy.
 
+## Live
+
+Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push`, so everything others see is already stored.
+
+- After a push commits, the update goes out to the owner's other devices with its version number. A device that finds a gap in the numbers syncs.
+- Devices with the same note open join its room and share cursors there. Cursors are only passed on, never stored. The server fills in who they belong to.
+- The access token travels in the first message, never in the address. The socket closes when the token runs out and the device returns with a new one.
+- With `REDIS_URL` set, messages reach devices connected to other instances of the server. Without it one instance works on its own.
+
+| Device sends | Server sends |
+| --- | --- |
+| `auth` with `token` | `ready` |
+| `join`, `leave` with `note` | `joined`, `left` with `note` and `peer` |
+| `cursor` with `note` and `cursor` | `cursor` with `note`, `peer` and `cursor` |
+| | `change` with `note` and `update` |
+| | `resync` when something may have been missed |
+| | `alive` every 25 seconds |
+
 ## Endpoints
 
 | Method | Path | |

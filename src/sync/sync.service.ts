@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, MoreThan } from 'typeorm';
 import * as Y from 'yjs';
+import { Bus } from '../bus/bus';
 import { NoteUpdate } from '../notes/entities/note-update.entity';
 import { Note } from '../notes/entities/note.entity';
 import { ChangesQuery, PushedNote, WantedNote } from './sync.dto';
@@ -9,6 +10,8 @@ import { ChangesQuery, PushedNote, WantedNote } from './sync.dto';
 export const FOLD_EVERY = 200;
 /** A reply stops growing past this, and the device asks for the rest. */
 const REPLY_BYTES = 4 * 1024 * 1024;
+/** Larger updates are not sent along. Devices fetch them instead. */
+export const MAX_LIVE_BYTES = 64 * 1024;
 
 export type PushResult =
   | { id: string; status: 'stored'; version: number }
@@ -28,7 +31,10 @@ function decode(update: string) {
 
 @Injectable()
 export class SyncService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    private readonly bus: Bus,
+  ) {}
 
   async push(notes: PushedNote[], userId: string): Promise<PushResult[]> {
     const changes = notes.map((note) => ({
@@ -88,13 +94,13 @@ export class SyncService {
     return { notes };
   }
 
-  private store(
+  private async store(
     id: string,
     createdAt: Date,
     data: Buffer,
     userId: string,
   ): Promise<PushResult> {
-    return this.db.transaction(async (tx) => {
+    const stored = await this.db.transaction(async (tx) => {
       const now = new Date();
       await tx
         .createQueryBuilder()
@@ -108,7 +114,7 @@ export class SyncService {
         .orIgnore()
         .execute();
       const note = await this.lock(tx, id, userId);
-      if (!note) return { id, status: 'gone' };
+      if (!note) return null;
 
       const version = note.version + 1;
       await tx.insert(NoteUpdate, { noteId: id, version, data });
@@ -118,23 +124,32 @@ export class SyncService {
         updatedAt: now,
         changeSeq: await this.nextChange(tx, userId),
       });
-      return { id, status: 'stored', version };
+      return { version, created_at: note.createdAt, updated_at: now };
     });
+    if (!stored) return { id, status: 'gone' };
+
+    this.bus.publish(`user:${userId}`, {
+      type: 'change',
+      note: { id, ...stored, is_deleted: false },
+      ...(data.length <= MAX_LIVE_BYTES && { update: data.toString('base64') }),
+    });
+    return { id, status: 'stored', version: stored.version };
   }
 
-  private delete(id: string, userId: string): Promise<PushResult> {
-    return this.db.transaction(async (tx) => {
-      if (await this.lock(tx, id, userId)) {
-        await tx.delete(NoteUpdate, { noteId: id });
-        const now = new Date();
-        await tx.update(Note, id, {
-          deletedAt: now,
-          updatedAt: now,
-          changeSeq: await this.nextChange(tx, userId),
-        });
-      }
-      return { id, status: 'gone' };
+  private async delete(id: string, userId: string): Promise<PushResult> {
+    const wasDeleted = await this.db.transaction(async (tx) => {
+      if (!(await this.lock(tx, id, userId))) return false;
+      await tx.delete(NoteUpdate, { noteId: id });
+      const now = new Date();
+      await tx.update(Note, id, {
+        deletedAt: now,
+        updatedAt: now,
+        changeSeq: await this.nextChange(tx, userId),
+      });
+      return true;
     });
+    if (wasDeleted) this.bus.publish(`user:${userId}`, { type: 'resync' });
+    return { id, status: 'gone' };
   }
 
   private async lock(tx: EntityManager, id: string, userId: string) {

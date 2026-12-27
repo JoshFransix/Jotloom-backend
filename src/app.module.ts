@@ -5,8 +5,10 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { BusModule } from './bus/bus.module';
 import { Env, validateEnv } from './config/env';
 import { databaseOptions } from './database/options';
+import { LiveModule } from './live/live.module';
 import { SyncModule } from './sync/sync.module';
 
 @Module({
@@ -24,8 +26,10 @@ import { SyncModule } from './sync/sync.module';
           DATABASE_NAME: config.get('DATABASE_NAME'),
         }),
     }),
+    BusModule,
     AuthModule,
     SyncModule,
+    LiveModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

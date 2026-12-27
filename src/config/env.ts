@@ -48,6 +48,11 @@ export class Env {
   @IsUrl(url)
   FRONTEND_URL = 'http://localhost:9000';
 
+  /** Needed only when more than one instance of the server runs. */
+  @IsOptional()
+  @IsUrl({ ...url, protocols: ['redis', 'rediss'] })
+  REDIS_URL?: string;
+
   /** Set behind a proxy so rate limits see the visitor's address. */
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
