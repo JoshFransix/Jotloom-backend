@@ -3,7 +3,7 @@
   "rootDir": ".",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.ts$": "ts-jest"
+    "^.+\\.ts$": ["ts-jest", { "isolatedModules": true }]
   },
   "testEnvironment": "node",
   "globalSetup": "./start-postgres.mjs",
