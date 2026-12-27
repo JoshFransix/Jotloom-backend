@@ -7,7 +7,7 @@ import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { Env, validateEnv } from './config/env';
 import { databaseOptions } from './database/options';
-import { NotesModule } from './notes/notes.module';
+import { SyncModule } from './sync/sync.module';
 
 @Module({
   imports: [
@@ -25,7 +25,7 @@ import { NotesModule } from './notes/notes.module';
         }),
     }),
     AuthModule,
-    NotesModule,
+    SyncModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -10,6 +10,8 @@ export function setup(app: NestExpressApplication) {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   if (config.get('TRUST_PROXY')) app.set('trust proxy', 1);
 
+  // Room for a batch of notes from a device that was offline for a while.
+  app.useBodyParser('json', { limit: '6mb' });
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({ origin: config.get('FRONTEND_URL'), credentials: true });

@@ -1,6 +1,7 @@
 import { join } from 'path';
 import { DataSourceOptions } from 'typeorm';
 import { Env } from '../config/env';
+import { NoteUpdate } from '../notes/entities/note-update.entity';
 import { Note } from '../notes/entities/note.entity';
 import { Session } from '../sessions/entities/session.entity';
 import { Identity } from '../users/entities/identity.entity';
@@ -22,6 +23,6 @@ export const databaseOptions = (env: DatabaseEnv): DataSourceOptions => ({
   username: env.DATABASE_USER,
   password: env.DATABASE_PASSWORD,
   database: env.DATABASE_NAME,
-  entities: [User, Identity, Session, Note],
+  entities: [User, Identity, Session, Note, NoteUpdate],
   migrations: [join(__dirname, 'migrations', '*.{ts,js}')],
 });

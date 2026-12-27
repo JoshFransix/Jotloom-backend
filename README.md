@@ -44,6 +44,16 @@ A test fails when the entities and the migrations do not match.
 - Google sign-in uses the authorization code flow with PKCE and a state check. No token ever appears in an address.
 - The frontend and the API have to share a parent domain, such as `app.example.com` and `api.example.com`, or browsers will not send the cookie.
 
+## Sync
+
+Notes are Yjs documents. The server checks and stores their updates, and the devices merge them.
+
+- Every update gets the next version number of its note, under a lock on that note.
+- Every change also gets the next number from its owner's counter. Taking that number locks the owner's row until the transaction commits, so numbers become visible in order and a device never skips one.
+- A device keeps the last number it has seen and asks for what came after it. Sending the same update twice does no harm.
+- After every 200 updates a note's history is folded into one.
+- Deleting wins over editing. The updates are removed and a marker stays, so other devices drop their copy.
+
 ## Endpoints
 
 | Method | Path | |
@@ -55,8 +65,9 @@ A test fails when the entities and the migrations do not match.
 | GET | `/auth/me` | The signed-in person |
 | GET | `/auth/providers` | Which other sign-in options are set up |
 | GET | `/auth/google` | Starts Google sign-in |
-| GET, POST | `/notes` | List and create |
-| GET, PATCH, DELETE | `/notes/:id` | One note |
+| POST | `/sync/push` | Send updates and deletions, up to 50 notes at a time |
+| GET | `/sync/changes?since=` | Which notes changed after that number |
+| POST | `/sync/pull` | The updates a device is missing |
 | GET | `/health` | Checks the database connection |
 
-Everything under `/notes`, and `/auth/me`, needs `Authorization: Bearer <access token>`.
+Everything under `/sync`, and `/auth/me`, needs `Authorization: Bearer <access token>`.
