@@ -208,7 +208,7 @@ describe('sync', () => {
     expect(await me.store(id, device.write('y'))).toMatchObject({
       version: FOLD_EVERY + 1,
     });
-  }, 30_000);
+  });
 
   it('deletes for good, even when another device is still writing', async () => {
     const id = randomUUID();

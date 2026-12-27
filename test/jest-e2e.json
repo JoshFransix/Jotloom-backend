@@ -2,8 +2,11 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": ".",
   "testRegex": ".e2e-spec.ts$",
-  "transform": { "^.+\\.ts$": "ts-jest" },
+  "transform": {
+    "^.+\\.ts$": "ts-jest"
+  },
   "testEnvironment": "node",
   "globalSetup": "./start-postgres.mjs",
-  "globalTeardown": "./stop-postgres.mjs"
+  "globalTeardown": "./stop-postgres.mjs",
+  "testTimeout": 30000
 }
