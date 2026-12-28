@@ -53,6 +53,7 @@ Notes are Yjs documents. The server checks and stores their updates, and the dev
 - A device keeps the last number it has seen and asks for what came after it. Sending the same update twice does no harm.
 - After every 200 updates a note's history is folded into one.
 - Deleting wins over editing. The updates are removed and a marker stays, so other devices drop their copy.
+- Folders and tags are private. Each person's are one more document, stored as the note that has their user id. Nobody else can write to that id, and it cannot be shared or deleted.
 
 ## Sharing
 

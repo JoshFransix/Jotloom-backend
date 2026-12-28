@@ -136,6 +136,27 @@ describe('sharing', () => {
     await bob.call('delete', `/notes/${note}/members/${owner.id}`).expect(403);
   });
 
+  it("keeps everyone's folders and tags to themselves", async () => {
+    expect(await eve.write(bob.id, 'mine now')).toEqual({
+      id: bob.id,
+      status: 'gone',
+    });
+    expect(await bob.write(bob.id, 'folders')).toMatchObject({ version: 1 });
+    expect(await eve.read(bob.id)).toBe(0);
+    expect(await eve.drop(bob.id)).toMatchObject({ status: 'gone' });
+    expect(await bob.read(bob.id)).toBe(1);
+
+    await bob.call('put', `/notes/${bob.id}/links/viewer`).expect(404);
+    await bob
+      .call('post', '/sync/push', {
+        notes: [
+          { id: bob.id, created_at: new Date().toISOString(), deleted: true },
+        ],
+      })
+      .expect(400);
+    expect(await bob.read(bob.id)).toBe(1);
+  });
+
   it('shows strangers nothing', async () => {
     await linkFor('editor');
     await eve.call('get', `/notes/${note}/sharing`).expect(404);

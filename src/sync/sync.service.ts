@@ -6,6 +6,7 @@ import { NoteMember } from '../notes/entities/note-member.entity';
 import { NoteUpdate } from '../notes/entities/note-update.entity';
 import { Note } from '../notes/entities/note.entity';
 import { NotesService } from '../notes/notes.service';
+import { User } from '../users/entities/user.entity';
 import { ChangesQuery, PushedNote, WantedNote } from './sync.dto';
 
 /** Every so many updates, a note's history is folded into one. */
@@ -114,6 +115,9 @@ export class SyncService {
     userId: string,
   ): Promise<PushResult> {
     const stored = await this.db.transaction(async (tx) => {
+      // The note with a person's own id holds their folders and tags.
+      if (id !== userId && (await tx.existsBy(User, { id }))) return 'gone';
+
       const now = new Date();
       await tx
         .createQueryBuilder()
@@ -157,6 +161,9 @@ export class SyncService {
 
   /** The owner deletes a note for everyone. Others only leave it. */
   private async delete(id: string, userId: string): Promise<PushResult> {
+    if (id === userId) {
+      throw new BadRequestException('Folders and tags cannot be deleted');
+    }
     const told = await this.db.transaction(async (tx) => {
       const note = await this.notes.lock(tx, id);
       const role = note && (await this.notes.roleOf(id, userId, tx));

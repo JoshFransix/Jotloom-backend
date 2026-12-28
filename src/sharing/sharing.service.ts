@@ -168,6 +168,8 @@ export class SharingService {
     userId: string,
     task: (tx: EntityManager) => Promise<T>,
   ) {
+    // Folders and tags are stored like a note, but stay private.
+    if (noteId === userId) throw new NotFoundException('Note not found');
     return this.db.transaction(async (tx) => {
       const note = await this.notes.lock(tx, noteId);
       const role = note && (await this.notes.roleOf(noteId, userId, tx));
