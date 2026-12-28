@@ -8,5 +8,6 @@
   "testEnvironment": "node",
   "globalSetup": "./start-postgres.mjs",
   "globalTeardown": "./stop-postgres.mjs",
+  "maxWorkers": 1,
   "testTimeout": 30000
 }
