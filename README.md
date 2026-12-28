@@ -115,3 +115,21 @@ Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push
 | GET | `/health` | Checks the database connection |
 
 Everything under `/sync`, `/notes`, `/invites` and `/auth/me` needs `Authorization: Bearer <access token>`.
+
+## Deploying
+
+`docker-compose.prod.yml` runs the API with PostgreSQL and Redis. The API listens on `127.0.0.1:3010` for a reverse proxy in front, and runs the migrations before it starts.
+
+It reads these from `.env`:
+
+| | |
+| --- | --- |
+| `POSTGRES_PASSWORD`, `JWT_SECRET` | Random, for example from `openssl rand -hex 32` |
+| `FRONTEND_URL` | Where the app is served, without a slash at the end |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Optional, for Google sign-in |
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+With Caddy, `reverse_proxy 127.0.0.1:3010` is all the site needs, WebSocket included.
