@@ -9,6 +9,8 @@ import { BusModule } from './bus/bus.module';
 import { Env, validateEnv } from './config/env';
 import { databaseOptions } from './database/options';
 import { LiveModule } from './live/live.module';
+import { NotesModule } from './notes/notes.module';
+import { SharingModule } from './sharing/sharing.module';
 import { SyncModule } from './sync/sync.module';
 
 @Module({
@@ -28,7 +30,9 @@ import { SyncModule } from './sync/sync.module';
     }),
     BusModule,
     AuthModule,
+    NotesModule,
     SyncModule,
+    SharingModule,
     LiveModule,
   ],
   controllers: [AppController],

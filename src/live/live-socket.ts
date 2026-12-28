@@ -1,11 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'crypto';
-import { DataSource, IsNull } from 'typeorm';
 import { RawData, WebSocket } from 'ws';
 import { AccessTokenPayload } from '../auth/auth.service';
 import { Bus, BusMessage } from '../bus/bus';
-import { Note } from '../notes/entities/note.entity';
+import { NotesService } from '../notes/notes.service';
 import { UsersService } from '../users/users.service';
 import { ClientMessage, parseMessage, Peer, RoomMessage } from './messages';
 
@@ -26,7 +25,7 @@ interface Services {
   jwt: JwtService;
   users: UsersService;
   bus: Bus;
-  db: DataSource;
+  notes: NotesService;
 }
 
 /** One connected tab. */
@@ -85,12 +84,14 @@ export class LiveSocket {
     if (++this.received > MESSAGES_PER_SECOND || !message) {
       return this.ws.close(CloseCode.misbehaving);
     }
-    this.queue = this.queue
-      .then(() => this.handle(message))
-      .catch((error: Error) => {
-        this.logger.error(error.message, error.stack);
-        this.ws.close(CloseCode.failed);
-      });
+    this.inTurn(() => this.handle(message));
+  }
+
+  private inTurn(task: () => Promise<void> | void) {
+    this.queue = this.queue.then(task).catch((error: Error) => {
+      this.logger.error(error.message, error.stack);
+      this.ws.close(CloseCode.failed);
+    });
   }
 
   private async handle(message: ClientMessage) {
@@ -117,24 +118,34 @@ export class LiveSocket {
     this.peer = { id: randomUUID(), user_id: user.id, name: user.fullName };
     this.stopListening = await this.services.bus.subscribe(
       `user:${user.id}`,
-      this.forward,
+      (message) => {
+        if (message.type === 'access') {
+          this.inTurn(() => this.checkRoom(message.note as string));
+        }
+        this.send(message);
+      },
     );
     this.send({ type: 'ready' });
   }
 
   private async join(note: string, peer: Peer) {
     if (this.rooms.has(note) || this.rooms.size >= MAX_ROOMS) return;
-    const canOpen = await this.services.db.getRepository(Note).existsBy({
-      id: note,
-      ownerId: peer.user_id,
-      deletedAt: IsNull(),
-    });
-    if (!canOpen) return;
+    if (!(await this.canOpen(note, peer))) return;
     this.rooms.set(
       note,
       await this.services.bus.subscribe(`note:${note}`, this.forward),
     );
     this.tell('joined', note);
+  }
+
+  private async canOpen(note: string, { user_id }: Peer) {
+    return (await this.services.notes.roleOf(note, user_id)) !== null;
+  }
+
+  /** Whoever was removed stops hearing about the note at once. */
+  private async checkRoom(note: string) {
+    if (!this.rooms.has(note) || !this.peer) return;
+    if (!(await this.canOpen(note, this.peer))) this.leave(note);
   }
 
   private leave(note: string) {

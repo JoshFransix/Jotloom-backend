@@ -8,10 +8,10 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IncomingMessage, Server } from 'http';
 import { Duplex } from 'stream';
-import { DataSource } from 'typeorm';
 import { WebSocketServer } from 'ws';
 import { Bus } from '../bus/bus';
 import { Env } from '../config/env';
+import { NotesService } from '../notes/notes.service';
 import { UsersService } from '../users/users.service';
 import { LiveSocket } from './live-socket';
 
@@ -36,7 +36,7 @@ export class LiveGateway
     private readonly jwt: JwtService,
     private readonly users: UsersService,
     private readonly bus: Bus,
-    private readonly db: DataSource,
+    private readonly notes: NotesService,
   ) {}
 
   onApplicationBootstrap() {
@@ -81,7 +81,7 @@ export class LiveGateway
         jwt: this.jwt,
         users: this.users,
         bus: this.bus,
-        db: this.db,
+        notes: this.notes,
       });
       this.sockets.add(socket);
       ws.on('close', () => this.sockets.delete(socket));

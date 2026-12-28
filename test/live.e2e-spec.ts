@@ -145,7 +145,7 @@ describe('live', () => {
     expect(change.note).toMatchObject({ version: 1 });
     expect(change.update).toBeUndefined();
     await push(me.token, { id, deleted: true });
-    await tab.next('resync');
+    expect(await tab.next('access')).toMatchObject({ note: id });
   });
 
   it('shares cursors with whoever has the note open', async () => {

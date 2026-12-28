@@ -1,9 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, MoreThan } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import * as Y from 'yjs';
-import { Bus } from '../bus/bus';
+import { NoteLink } from '../notes/entities/note-link.entity';
+import { NoteMember } from '../notes/entities/note-member.entity';
 import { NoteUpdate } from '../notes/entities/note-update.entity';
 import { Note } from '../notes/entities/note.entity';
+import { NotesService } from '../notes/notes.service';
 import { ChangesQuery, PushedNote, WantedNote } from './sync.dto';
 
 /** Every so many updates, a note's history is folded into one. */
@@ -15,7 +17,9 @@ export const MAX_LIVE_BYTES = 64 * 1024;
 
 export type PushResult =
   | { id: string; status: 'stored'; version: number }
-  /** Deleted, or never theirs. The device drops its copy. */
+  /** They may only read it. */
+  | { id: string; status: 'denied' }
+  /** Deleted, or not theirs to open. The device drops its copy. */
   | { id: string; status: 'gone' };
 
 function decode(update: string) {
@@ -33,7 +37,7 @@ function decode(update: string) {
 export class SyncService {
   constructor(
     private readonly db: DataSource,
-    private readonly bus: Bus,
+    private readonly notes: NotesService,
   ) {}
 
   async push(notes: PushedNote[], userId: string): Promise<PushResult[]> {
@@ -52,20 +56,25 @@ export class SyncService {
   }
 
   async changes({ since, limit }: ChangesQuery, userId: string) {
-    const notes = await this.db.getRepository(Note).find({
-      where: { ownerId: userId, changeSeq: MoreThan(since) },
+    const changed = await this.db.getRepository(NoteMember).find({
+      where: { userId, changeSeq: MoreThan(since) },
+      relations: { note: { owner: true } },
       order: { changeSeq: 'ASC' },
       take: limit,
     });
+    const shared = await this.findShared(changed.map(({ noteId }) => noteId));
     return {
-      cursor: notes.at(-1)?.changeSeq ?? since,
-      has_more: notes.length === limit,
-      notes: notes.map(({ id, version, createdAt, updatedAt, deletedAt }) => ({
-        id,
-        version,
-        created_at: createdAt,
-        updated_at: updatedAt,
-        is_deleted: deletedAt !== null,
+      cursor: changed.at(-1)?.changeSeq ?? since,
+      has_more: changed.length === limit,
+      notes: changed.map(({ note, role, leftAt }) => ({
+        id: note.id,
+        version: note.version,
+        created_at: note.createdAt,
+        updated_at: note.updatedAt,
+        is_deleted: note.deletedAt !== null || leftAt !== null,
+        role,
+        owner_name: note.owner.fullName,
+        is_shared: shared.has(note.id),
       })),
     };
   }
@@ -73,17 +82,21 @@ export class SyncService {
   /** Notes that do not fit are left out, and the device asks again. */
   async pull(wanted: WantedNote[], userId: string) {
     const notes: { id: string; version: number; updates: string[] }[] = [];
+    const memberships = await this.db.getRepository(NoteMember).findBy({
+      noteId: In(wanted.map(({ id }) => id)),
+      userId,
+      leftAt: IsNull(),
+    });
+    const open = new Set(memberships.map(({ noteId }) => noteId));
     let size = 0;
     for (const { id, after } of wanted) {
       if (size > REPLY_BYTES) break;
-      const updates = await this.db.getRepository(NoteUpdate).find({
-        where: {
-          noteId: id,
-          version: MoreThan(after),
-          note: { ownerId: userId },
-        },
-        order: { version: 'ASC' },
-      });
+      const updates = open.has(id)
+        ? await this.db.getRepository(NoteUpdate).find({
+            where: { noteId: id, version: MoreThan(after) },
+            order: { version: 'ASC' },
+          })
+        : [];
       notes.push({
         id,
         version: updates.at(-1)?.version ?? after,
@@ -113,65 +126,65 @@ export class SyncService {
         })
         .orIgnore()
         .execute();
-      const note = await this.lock(tx, id, userId);
-      if (!note) return null;
+      const note = await this.notes.lock(tx, id);
+      if (!note) return 'gone';
+      if (note.version === 0) {
+        await tx.insert(NoteMember, { noteId: id, userId, role: 'owner' });
+      }
+      const role = await this.notes.roleOf(id, userId, tx);
+      if (!role) return 'gone';
+      if (role === 'viewer') return 'denied';
 
       const version = note.version + 1;
       await tx.insert(NoteUpdate, { noteId: id, version, data });
       if (version % FOLD_EVERY === 0) await this.fold(tx, id, version);
-      await tx.update(Note, id, {
-        version,
-        updatedAt: now,
-        changeSeq: await this.nextChange(tx, userId),
-      });
-      return { version, created_at: note.createdAt, updated_at: now };
+      await tx.update(Note, id, { version, updatedAt: now });
+      return {
+        members: await this.notes.countChange(tx, id),
+        change: { version, created_at: note.createdAt, updated_at: now },
+      };
     });
-    if (!stored) return { id, status: 'gone' };
+    if (typeof stored === 'string') return { id, status: stored };
 
-    this.bus.publish(`user:${userId}`, {
+    const { members, change } = stored;
+    this.notes.tell(members, {
       type: 'change',
-      note: { id, ...stored, is_deleted: false },
+      note: { id, ...change, is_deleted: false },
       ...(data.length <= MAX_LIVE_BYTES && { update: data.toString('base64') }),
     });
-    return { id, status: 'stored', version: stored.version };
+    return { id, status: 'stored', version: change.version };
   }
 
+  /** The owner deletes a note for everyone. Others only leave it. */
   private async delete(id: string, userId: string): Promise<PushResult> {
-    const wasDeleted = await this.db.transaction(async (tx) => {
-      if (!(await this.lock(tx, id, userId))) return false;
-      await tx.delete(NoteUpdate, { noteId: id });
+    const told = await this.db.transaction(async (tx) => {
+      const note = await this.notes.lock(tx, id);
+      const role = note && (await this.notes.roleOf(id, userId, tx));
+      if (!role) return [];
+      if (role !== 'owner') {
+        return this.notes.removeMember(tx, id, userId, false);
+      }
       const now = new Date();
-      await tx.update(Note, id, {
-        deletedAt: now,
-        updatedAt: now,
-        changeSeq: await this.nextChange(tx, userId),
-      });
-      return true;
+      await tx.delete(NoteUpdate, { noteId: id });
+      await tx.delete(NoteLink, { noteId: id });
+      await tx.update(Note, id, { deletedAt: now, updatedAt: now });
+      return this.notes.countChange(tx, id);
     });
-    if (wasDeleted) this.bus.publish(`user:${userId}`, { type: 'resync' });
+    this.notes.tellAccessChanged(told, id);
     return { id, status: 'gone' };
   }
 
-  private async lock(tx: EntityManager, id: string, userId: string) {
-    const note = await tx.findOne(Note, {
-      where: { id },
-      lock: { mode: 'pessimistic_write' },
-    });
-    return note && note.ownerId === userId && !note.deletedAt ? note : null;
-  }
-
-  /**
-   * Holds the owner's row until the transaction ends, so their changes become
-   * visible in number order. A device that has seen number 7 has seen them all
-   * up to 7. A plain sequence would not promise that.
-   */
-  private async nextChange(tx: EntityManager, userId: string) {
-    const [rows] = await tx.query<[{ change_seq: string }[], number]>(
-      `UPDATE "users" SET "change_seq" = "change_seq" + 1
-       WHERE "id" = $1 RETURNING "change_seq"`,
-      [userId],
-    );
-    return Number(rows[0].change_seq);
+  /** Which of these notes have more than one person in them. */
+  private async findShared(ids: string[]) {
+    const rows = await this.db
+      .getRepository(NoteMember)
+      .createQueryBuilder('member')
+      .select('member.noteId', 'id')
+      .where({ noteId: In(ids), leftAt: IsNull() })
+      .groupBy('member.noteId')
+      .having('count(*) > 1')
+      .getRawMany<{ id: string }>();
+    return new Set(rows.map(({ id }) => id));
   }
 
   private async fold(tx: EntityManager, noteId: string, version: number) {

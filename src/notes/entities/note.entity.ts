@@ -8,12 +8,11 @@ import {
   PrimaryColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { bigintAsNumber } from '../../database/transformers';
 import { User } from '../../users/entities/user.entity';
 
 /** What the server knows about a note. The text is in its updates. */
 @Entity('notes')
-@Index('IDX_notes_owner_change', ['ownerId', 'changeSeq'])
+@Index('IDX_notes_owner', ['ownerId'])
 export class Note {
   /** Chosen by the device that made the note, which may be offline. */
   @PrimaryColumn('uuid')
@@ -29,15 +28,6 @@ export class Note {
   /** The number of the last update. */
   @Column({ type: 'integer', default: 0 })
   version: number;
-
-  /** Where the last change falls among all changes of the owner. */
-  @Column({
-    name: 'change_seq',
-    type: 'bigint',
-    default: 0,
-    transformer: bigintAsNumber,
-  })
-  changeSeq: number;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

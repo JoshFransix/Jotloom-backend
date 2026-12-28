@@ -49,16 +49,24 @@ A test fails when the entities and the migrations do not match.
 Notes are Yjs documents. The server checks and stores their updates, and the devices merge them.
 
 - Every update gets the next version number of its note, under a lock on that note.
-- Every change also gets the next number from its owner's counter. Taking that number locks the owner's row until the transaction commits, so numbers become visible in order and a device never skips one.
+- Every change also gets the next number in the feed of each member of the note. Taking those numbers locks the members' user rows until the transaction commits, so numbers become visible in order and a device never skips one.
 - A device keeps the last number it has seen and asks for what came after it. Sending the same update twice does no harm.
 - After every 200 updates a note's history is folded into one.
 - Deleting wins over editing. The updates are removed and a marker stays, so other devices drop their copy.
+
+## Sharing
+
+- A note has one owner, and any number of editors and viewers up to 50 people in all. Viewers see changes and cursors but their edits are refused.
+- The owner can turn on one link per role. Anyone who is logged in can join through it. Turning a link off and on again makes a new one.
+- What the owner decides beats older links. Someone who was removed, or turned from editor into viewer, cannot undo that with a link from before.
+- Joining, leaving and role changes go through the same feed as edits, so devices that were offline learn about them when they sync.
+- When the owner deletes a note it is gone for everyone. When someone else does, only they leave it.
 
 ## Live
 
 Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push`, so everything others see is already stored.
 
-- After a push commits, the update goes out to the owner's other devices with its version number. A device that finds a gap in the numbers syncs.
+- After a push commits, the update goes out to all devices of everyone in the note, with its version number. A device that finds a gap in the numbers syncs.
 - Devices with the same note open join its room and share cursors there. Cursors are only passed on, never stored. The server fills in who they belong to.
 - The access token travels in the first message, never in the address. The socket closes when the token runs out and the device returns with a new one.
 - With `REDIS_URL` set, messages reach devices connected to other instances of the server. Without it one instance works on its own.
@@ -69,6 +77,7 @@ Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push
 | `join`, `leave` with `note` | `joined`, `left` with `note` and `peer` |
 | `cursor` with `note` and `cursor` | `cursor` with `note`, `peer` and `cursor` |
 | | `change` with `note` and `update` |
+| | `access` with `note` when its members changed or it was deleted |
 | | `resync` when something may have been missed |
 | | `alive` every 25 seconds |
 
@@ -86,6 +95,11 @@ Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push
 | POST | `/sync/push` | Send updates and deletions, up to 50 notes at a time |
 | GET | `/sync/changes?since=` | Which notes changed after that number |
 | POST | `/sync/pull` | The updates a device is missing |
+| GET | `/notes/:id/sharing` | Members, and links for the owner |
+| PUT, DELETE | `/notes/:id/links/:role` | Turn a link on or off |
+| PATCH, DELETE | `/notes/:id/members/:userId` | Change a role, or remove someone |
+| POST | `/invites/preview` | Whose note a link leads to |
+| POST | `/invites/accept` | Join the note |
 | GET | `/health` | Checks the database connection |
 
-Everything under `/sync`, and `/auth/me`, needs `Authorization: Bearer <access token>`.
+Everything under `/sync`, `/notes`, `/invites` and `/auth/me` needs `Authorization: Bearer <access token>`.

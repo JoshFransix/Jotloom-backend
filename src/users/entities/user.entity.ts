@@ -32,7 +32,7 @@ export class User {
   @Column({ name: 'avatar_url', type: 'varchar', nullable: true })
   avatarUrl: string | null;
 
-  /** Counts every change to this person's notes, for syncing. */
+  /** Counts every change to notes this person can open, for syncing. */
   @Column({
     name: 'change_seq',
     type: 'bigint',
