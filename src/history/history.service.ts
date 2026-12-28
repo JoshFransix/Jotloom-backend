@@ -76,8 +76,8 @@ export class HistoryService {
     });
     const names = new Map(users.map(({ id, fullName }) => [id, fullName]));
     return {
-      edits: edits.map(({ lastVersion, authorIds, endedAt, data }) => ({
-        version: lastVersion,
+      edits: edits.map(({ firstVersion, authorIds, endedAt, data }) => ({
+        id: firstVersion,
         ended_at: endedAt,
         authors: authorIds.map((id) => ({ id, name: names.get(id) ?? '' })),
         update: data.toString('base64'),

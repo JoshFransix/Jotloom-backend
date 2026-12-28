@@ -8,7 +8,7 @@ import { MAX_EDITS } from '../src/history/history.service';
 import { ada, createApp } from './app';
 
 interface Edit {
-  version: number;
+  id: number;
   authors: { id: string; name: string }[];
   update: string;
 }
@@ -108,7 +108,7 @@ describe('history', () => {
     await owner.write('one two three');
     const edits = await owner.edits();
     expect(textsOf(edits)).toEqual(['one two', 'one two three']);
-    expect(edits.map(({ version }) => version)).toEqual([2, 3]);
+    expect(edits.map(({ id }) => id)).toEqual([1, 3]);
     expect(authorsOf(edits)).toEqual(['Ada', 'Ada']);
   });
 
