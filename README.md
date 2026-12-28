@@ -55,6 +55,15 @@ Notes are Yjs documents. The server checks and stores their updates, and the dev
 - Deleting wins over editing. The updates are removed and a marker stays, so other devices drop their copy.
 - Folders and tags are private. Each person's are one more document, stored as the note that has their user id. Nobody else can write to that id, and it cannot be shared or deleted.
 
+## History
+
+Next to the updates that devices sync, a note keeps its edits: what was written in one go, by whom and when, as one Yjs update each. Applying them in order gives every earlier version, and what each one added and removed.
+
+- Changes join the last edit until the same person pauses for 5 minutes. Someone else starts a new one, unless they write within a minute of each other.
+- Restoring happens on a device, as a normal change. The app closes the last edit first, so what was there before stays a version of its own.
+- After 100 edits the two oldest are joined, so a note's history cannot grow without end.
+- Viewers cannot see it, because it includes text that was deleted. Deleting a note deletes its history.
+
 ## Sharing
 
 - A note has one owner, and any number of editors and viewers up to 50 people in all. Viewers see changes and cursors but their edits are refused.
@@ -99,6 +108,8 @@ Devices keep a WebSocket open on `/live`. Writing still goes through `/sync/push
 | GET | `/notes/:id/sharing` | Members, and links for the owner |
 | PUT, DELETE | `/notes/:id/links/:role` | Turn a link on or off |
 | PATCH, DELETE | `/notes/:id/members/:userId` | Change a role, or remove someone |
+| GET | `/notes/:id/history` | Every edit so far, for people who can write |
+| POST | `/notes/:id/history/close` | Start a new edit with the next change |
 | POST | `/invites/preview` | Whose note a link leads to |
 | POST | `/invites/accept` | Join the note |
 | GET | `/health` | Checks the database connection |

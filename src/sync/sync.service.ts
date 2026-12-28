@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import * as Y from 'yjs';
+import { HistoryService } from '../history/history.service';
+import { NoteEdit } from '../notes/entities/note-edit.entity';
 import { NoteLink } from '../notes/entities/note-link.entity';
 import { NoteMember } from '../notes/entities/note-member.entity';
 import { NoteUpdate } from '../notes/entities/note-update.entity';
@@ -39,6 +41,7 @@ export class SyncService {
   constructor(
     private readonly db: DataSource,
     private readonly notes: NotesService,
+    private readonly history: HistoryService,
   ) {}
 
   async push(notes: PushedNote[], userId: string): Promise<PushResult[]> {
@@ -143,6 +146,9 @@ export class SyncService {
       await tx.insert(NoteUpdate, { noteId: id, version, data });
       if (version % FOLD_EVERY === 0) await this.fold(tx, id, version);
       await tx.update(Note, id, { version, updatedAt: now });
+      if (id !== userId) {
+        await this.history.record(tx, id, version, data, userId, now);
+      }
       return {
         members: await this.notes.countChange(tx, id),
         change: { version, created_at: note.createdAt, updated_at: now },
@@ -173,6 +179,7 @@ export class SyncService {
       }
       const now = new Date();
       await tx.delete(NoteUpdate, { noteId: id });
+      await tx.delete(NoteEdit, { noteId: id });
       await tx.delete(NoteLink, { noteId: id });
       await tx.update(Note, id, { deletedAt: now, updatedAt: now });
       return this.notes.countChange(tx, id);
