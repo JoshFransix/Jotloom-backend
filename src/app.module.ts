@@ -1,38 +1,41 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
-import { UsersModule } from './users/users.module';
+import { BusModule } from './bus/bus.module';
+import { Env, validateEnv } from './config/env';
+import { databaseOptions } from './database/options';
+import { LiveModule } from './live/live.module';
 import { NotesModule } from './notes/notes.module';
-import { User } from './users/entities/user.entity';
-import { Note } from './notes/entities/note.entity';
+import { SharingModule } from './sharing/sharing.module';
+import { SyncModule } from './sync/sync.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-    }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     TypeOrmModule.forRootAsync({
-      imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => ({
-        type: 'postgres',
-        host: configService.get('DATABASE_HOST'),
-        port: +configService.get('DATABASE_PORT'),
-        username: configService.get('DATABASE_USER'),
-        password: configService.get('DATABASE_PASSWORD'),
-        database: configService.get('DATABASE_NAME'),
-        entities: [User, Note],
-        synchronize: true, // Set to false in production
-      }),
       inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        databaseOptions({
+          DATABASE_HOST: config.get('DATABASE_HOST'),
+          DATABASE_PORT: config.get('DATABASE_PORT'),
+          DATABASE_USER: config.get('DATABASE_USER'),
+          DATABASE_PASSWORD: config.get('DATABASE_PASSWORD'),
+          DATABASE_NAME: config.get('DATABASE_NAME'),
+        }),
     }),
+    BusModule,
     AuthModule,
-    UsersModule,
     NotesModule,
+    SyncModule,
+    SharingModule,
+    LiveModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

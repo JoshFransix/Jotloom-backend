@@ -1,26 +1,20 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { Env } from './config/env';
 import { AppModule } from './app.module';
+import { setup } from './setup';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  
-  // Enable CORS for frontend
-  app.enableCors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:9000',
-    credentials: true,
-  });
-
-  // Enable global validation pipe
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-    }),
+  const app = setup(
+    await NestFactory.create<NestExpressApplication>(AppModule),
   );
-
-  const port = process.env.PORT || 9000;
+  const port = app
+    .get<ConfigService<Env, true>>(ConfigService)
+    .get('PORT', { infer: true });
   await app.listen(port);
-  console.log(`🚀 Application is running on: http://localhost:${port}`);
+  Logger.log(`Listening on port ${port}`, 'Bootstrap');
 }
-bootstrap();
+
+void bootstrap();

@@ -1,147 +1,109 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { hash, verify } from '@node-rs/argon2';
+import { SessionsService } from '../sessions/sessions.service';
+import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { SignUpDto, LoginDto } from './dto/auth.dto';
-import { AuthProvider } from '../users/entities/user.entity';
+import { LoginDto, SignUpDto } from './dto/auth.dto';
+import { GoogleProfile } from './google.service';
+
+export interface AccessTokenPayload {
+  sub: string;
+}
+
+const toProfile = ({ id, email, fullName, avatarUrl }: User) => ({
+  id,
+  email,
+  full_name: fullName,
+  avatar_url: avatarUrl,
+});
 
 @Injectable()
 export class AuthService {
+  // Checked when the email is unknown, so both answers take the same time.
+  private readonly decoy = hash('decoy');
+
   constructor(
-    private usersService: UsersService,
-    private jwtService: JwtService,
+    private readonly users: UsersService,
+    private readonly sessions: SessionsService,
+    private readonly jwt: JwtService,
   ) {}
 
-  async signUp(signUpDto: SignUpDto) {
-    const { email, password, full_name } = signUpDto;
-
-    // Check if user already exists
-    const existingUser = await this.usersService.findByEmail(email);
-    if (existingUser) {
-      throw new ConflictException('User with this email already exists');
-    }
-
-    // Hash password
-    const hashedPassword = await this.usersService.hashPassword(password);
-
-    // Create user
-    const user = await this.usersService.create({
+  async signUp({ email, password, full_name }: SignUpDto) {
+    const user = await this.users.create({
       email,
-      password: hashedPassword,
       fullName: full_name,
-      provider: AuthProvider.LOCAL,
+      passwordHash: await hash(password),
     });
-
-    // Generate token
-    const token = this.generateToken(user);
-
-    return {
-      access_token: token,
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.fullName,
-        avatar_url: user.avatarUrl,
-      },
-    };
+    if (!user) {
+      throw new ConflictException('An account with this email already exists');
+    }
+    return this.signIn(user);
   }
 
-  async login(loginDto: LoginDto) {
-    const { email, password } = loginDto;
-
-    // Find user
-    const user = await this.usersService.findByEmail(email);
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Check if user uses Google OAuth
-    if (user.provider === AuthProvider.GOOGLE) {
-      throw new UnauthorizedException(
-        'This account uses Google sign-in. Please use Google to login.',
-      );
-    }
-
-    // Verify password
-    const isPasswordValid = await this.usersService.comparePassword(
+  async login({ email, password }: LoginDto) {
+    const user = await this.users.findForLogin(email);
+    const isValid = await verify(
+      user?.passwordHash ?? (await this.decoy),
       password,
-      user.password,
     );
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
+    if (!user?.passwordHash || !isValid) {
+      throw new UnauthorizedException('Wrong email or password');
     }
-
-    // Generate token
-    const token = this.generateToken(user);
-
-    return {
-      access_token: token,
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.fullName,
-        avatar_url: user.avatarUrl,
-      },
-    };
+    return this.signIn(user);
   }
 
-  async googleLogin(req: any) {
-    if (!req.user) {
-      throw new UnauthorizedException('No user from Google');
-    }
-
-    const { email, firstName, lastName, picture, googleId } = req.user;
-    const fullName = `${firstName} ${lastName}`;
-
-    // Check if user exists
-    let user = await this.usersService.findByEmail(email);
-
+  /**
+   * Returns the session token. An email that already belongs to a password
+   * account is refused: nobody has proved they own that address, so joining the
+   * two could hand the account to whoever registered it first.
+   */
+  async loginWithGoogle({ id, email, name, picture }: GoogleProfile) {
+    const user =
+      (await this.users.findByGoogleId(id)) ??
+      (await this.users.create(
+        { email, fullName: name, avatarUrl: picture },
+        id,
+      ));
     if (!user) {
-      // Check by provider ID
-      user = await this.usersService.findByProviderId(googleId, AuthProvider.GOOGLE);
+      throw new ConflictException('An account with this email already exists');
     }
+    return this.sessions.start(user.id);
+  }
 
-    if (!user) {
-      // Create new user
-      user = await this.usersService.create({
-        email,
-        fullName,
-        provider: AuthProvider.GOOGLE,
-        providerId: googleId,
-        avatarUrl: picture,
-      });
-    } else if (user.provider === AuthProvider.LOCAL) {
-      // Update existing local user to also support Google
-      await this.usersService.update(user.id, {
-        provider: AuthProvider.GOOGLE,
-        providerId: googleId,
-        avatarUrl: picture || user.avatarUrl,
-      });
-    }
+  async refresh(current: string | undefined) {
+    const { userId, token } = await this.sessions.rotate(current);
+    return { token, body: await this.respond(await this.requireUser(userId)) };
+  }
 
-    // Generate token
-    const token = this.generateToken(user);
+  logout(token: string | undefined) {
+    return this.sessions.end(token);
+  }
 
+  async getProfile(userId: string) {
+    return toProfile(await this.requireUser(userId));
+  }
+
+  private async requireUser(id: string) {
+    const user = await this.users.findById(id);
+    if (!user) throw new UnauthorizedException('Please log in again');
+    return user;
+  }
+
+  private async signIn(user: User) {
+    const token = await this.sessions.start(user.id);
+    return { token, body: await this.respond(user) };
+  }
+
+  private async respond(user: User) {
+    const payload: AccessTokenPayload = { sub: user.id };
     return {
-      access_token: token,
-      user: {
-        id: user.id,
-        email: user.email,
-        full_name: user.fullName,
-        avatar_url: user.avatarUrl,
-      },
+      access_token: await this.jwt.signAsync(payload),
+      user: toProfile(user),
     };
-  }
-
-  private generateToken(user: any): string {
-    const payload = {
-      sub: user.id,
-      email: user.email,
-      full_name: user.fullName,
-    };
-    return this.jwtService.sign(payload);
-  }
-
-  async validateUser(userId: string) {
-    return await this.usersService.findOne(userId);
   }
 }

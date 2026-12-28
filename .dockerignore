@@ -1,0 +1,9 @@
+.git
+.vscode
+.env
+.env.*
+coverage
+dist
+node_modules
+test
+README.md

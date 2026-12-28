@@ -1,28 +1,15 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service';
+import { SkipThrottle } from '@nestjs/throttler';
+import { DataSource } from 'typeorm';
 
 @Controller()
+@SkipThrottle()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
-
-  @Get()
-  getHello(): object {
-    return {
-      message: 'JotLoom API is running',
-      version: '1.0.0',
-      endpoints: {
-        auth: '/auth',
-        users: '/users',
-        notes: '/notes',
-      },
-    };
-  }
+  constructor(private readonly db: DataSource) {}
 
   @Get('health')
-  healthCheck(): object {
-    return {
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-    };
+  async health() {
+    await this.db.query('SELECT 1');
+    return { status: 'ok' };
   }
 }

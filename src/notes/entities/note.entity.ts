@@ -1,35 +1,40 @@
 import {
-  Entity,
   Column,
-  PrimaryGeneratedColumn,
   CreateDateColumn,
-  UpdateDateColumn,
-  ManyToOne,
+  Entity,
+  Index,
   JoinColumn,
+  ManyToOne,
+  PrimaryColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 
+/** What the server knows about a note. The text is in its updates. */
 @Entity('notes')
+@Index('IDX_notes_owner', ['ownerId'])
 export class Note {
-  @PrimaryGeneratedColumn('uuid')
+  /** Chosen by the device that made the note, which may be offline. */
+  @PrimaryColumn('uuid')
   id: string;
 
-  @Column()
-  title: string;
+  @Column({ name: 'owner_id', type: 'uuid' })
+  ownerId: string;
 
-  @Column('text')
-  content: string;
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'owner_id', foreignKeyConstraintName: 'FK_notes_owner' })
+  owner: User;
 
-  @Column({ name: 'user_id' })
-  userId: string;
+  /** The number of the last update. */
+  @Column({ type: 'integer', default: 0 })
+  version: number;
 
-  @ManyToOne(() => User, (user) => user.notes, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'user_id' })
-  user: User;
-
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
+
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt: Date | null;
 }

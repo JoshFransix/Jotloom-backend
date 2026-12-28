@@ -1,51 +1,50 @@
 import {
-  Entity,
   Column,
-  PrimaryGeneratedColumn,
   CreateDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
-  OneToMany,
 } from 'typeorm';
-import { Note } from '../../notes/entities/note.entity';
-
-export enum AuthProvider {
-  LOCAL = 'local',
-  GOOGLE = 'google',
-}
+import { bigintAsNumber } from '../../database/transformers';
 
 @Entity('users')
+@Unique('UQ_users_email', ['email'])
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ unique: true })
+  @Column({ type: 'varchar', length: 254 })
   email: string;
 
-  @Column({ nullable: true })
-  password: string;
+  /** Missing for people who only sign in with Google. */
+  @Column({
+    name: 'password_hash',
+    type: 'varchar',
+    nullable: true,
+    select: false,
+  })
+  passwordHash: string | null;
 
-  @Column({ name: 'full_name' })
+  @Column({ name: 'full_name', type: 'varchar', length: 100 })
   fullName: string;
 
+  @Column({ name: 'avatar_url', type: 'varchar', nullable: true })
+  avatarUrl: string | null;
+
+  /** Counts every change to notes this person can open, for syncing. */
   @Column({
-    type: 'enum',
-    enum: AuthProvider,
-    default: AuthProvider.LOCAL,
+    name: 'change_seq',
+    type: 'bigint',
+    default: 0,
+    select: false,
+    transformer: bigintAsNumber,
   })
-  provider: AuthProvider;
+  changeSeq: number;
 
-  @Column({ name: 'provider_id', nullable: true })
-  providerId: string;
-
-  @Column({ name: 'avatar_url', nullable: true })
-  avatarUrl: string;
-
-  @OneToMany(() => Note, (note) => note.user)
-  notes: Note[];
-
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
 }
